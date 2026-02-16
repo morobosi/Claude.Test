@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>テニスゲーム</title>
+<style>
+  * { margin: 0; padding: 0; }
+  body { background: #000; display: flex; justify-content: center; align-items: center; height: 100vh; flex-direction: column; }
+  canvas { border: 2px solid #fff; }
+  #info { color: #fff; font-family: monospace; margin-top: 12px; font-size: 14px; }
+</style>
+</head>
+<body>
+<canvas id="game" width="800" height="500"></canvas>
+<div id="info">W/S または ↑/↓: パドル操作　Space: 開始/リスタート</div>
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+
+const PADDLE_W = 12, PADDLE_H = 80, BALL_R = 8;
+const PADDLE_SPEED = 6, BALL_SPEED_INIT = 10, BALL_SPEED_MAX = 24;
+const WIN_SCORE = 7;
+
+let state = 'waiting'; // waiting, playing, gameover
+
+const paddle1 = { x: 20, y: H / 2 - PADDLE_H / 2, w: PADDLE_W, h: PADDLE_H, dy: 0, score: 0 };
+const paddle2 = { x: W - 20 - PADDLE_W, y: H / 2 - PADDLE_H / 2, w: PADDLE_W, h: PADDLE_H, dy: 0, score: 0 };
+const ball = { x: W / 2, y: H / 2, dx: 0, dy: 0, speed: BALL_SPEED_INIT };
+
+const keys = {};
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (e.key === ' ') {
+    if (state === 'waiting' || state === 'gameover') {
+      resetGame();
+      state = 'playing';
+    }
+  }
+});
+document.addEventListener('keyup', e => keys[e.key] = false);
+
+function resetGame() {
+  paddle1.score = 0;
+  paddle2.score = 0;
+  resetBall(1);
+}
+
+function resetBall(dir) {
+  ball.x = W / 2;
+  ball.y = H / 2;
+  const angle = (Math.random() * 0.8 - 0.4); // -0.4 ~ 0.4 rad
+  ball.speed = BALL_SPEED_INIT;
+  ball.dx = dir * Math.cos(angle) * ball.speed;
+  ball.dy = Math.sin(angle) * ball.speed;
+}
+
+function update() {
+  if (state !== 'playing') return;
+
+  // プレイヤー操作
+  paddle1.dy = 0;
+  if (keys['w'] || keys['W'] || keys['ArrowUp']) paddle1.dy = -PADDLE_SPEED;
+  if (keys['s'] || keys['S'] || keys['ArrowDown']) paddle1.dy = PADDLE_SPEED;
+  paddle1.y = Math.max(0, Math.min(H - PADDLE_H, paddle1.y + paddle1.dy));
+
+  // CPU操作
+  const cpuTarget = ball.y - PADDLE_H / 2;
+  const cpuDiff = cpuTarget - paddle2.y;
+  const cpuSpeed = PADDLE_SPEED * 0.85;
+  if (Math.abs(cpuDiff) > 4) {
+    paddle2.y += Math.sign(cpuDiff) * Math.min(cpuSpeed, Math.abs(cpuDiff));
+  }
+  paddle2.y = Math.max(0, Math.min(H - PADDLE_H, paddle2.y));
+
+  // ボール移動
+  ball.x += ball.dx;
+  ball.y += ball.dy;
+
+  // 上下壁
+  if (ball.y - BALL_R < 0) { ball.y = BALL_R; ball.dy = -ball.dy; }
+  if (ball.y + BALL_R > H) { ball.y = H - BALL_R; ball.dy = -ball.dy; }
+
+  // パドル衝突
+  if (hitPaddle(paddle1)) {
+    ball.x = paddle1.x + paddle1.w + BALL_R;
+    deflect(paddle1);
+  }
+  if (hitPaddle(paddle2)) {
+    ball.x = paddle2.x - BALL_R;
+    deflect(paddle2);
+  }
+
+  // 得点
+  if (ball.x < -BALL_R) { paddle2.score++; checkWin() || resetBall(1); }
+  if (ball.x > W + BALL_R) { paddle1.score++; checkWin() || resetBall(-1); }
+}
+
+function hitPaddle(p) {
+  return ball.x - BALL_R < p.x + p.w && ball.x + BALL_R > p.x &&
+         ball.y > p.y && ball.y < p.y + p.h;
+}
+
+function deflect(p) {
+  const rel = (ball.y - (p.y + p.h / 2)) / (p.h / 2); // -1 ~ 1
+  const angle = rel * Math.PI / 4; // max 45deg
+  ball.speed = Math.min(ball.speed + 0.3, BALL_SPEED_MAX);
+  const dir = (p === paddle1) ? 1 : -1;
+  ball.dx = dir * Math.cos(angle) * ball.speed;
+  ball.dy = Math.sin(angle) * ball.speed;
+}
+
+function checkWin() {
+  if (paddle1.score >= WIN_SCORE || paddle2.score >= WIN_SCORE) {
+    state = 'gameover';
+    return true;
+  }
+  return false;
+}
+
+function draw() {
+  // 背景
+  ctx.fillStyle = '#111';
+  ctx.fillRect(0, 0, W, H);
+
+  // センターライン
+  ctx.setLineDash([8, 8]);
+  ctx.strokeStyle = '#333';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W / 2, 0);
+  ctx.lineTo(W / 2, H);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // スコア
+  ctx.fillStyle = '#fff';
+  ctx.font = '48px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(paddle1.score, W / 4, 60);
+  ctx.fillText(paddle2.score, 3 * W / 4, 60);
+
+  // パドル
+  ctx.fillStyle = '#0f0';
+  ctx.fillRect(paddle1.x, paddle1.y, paddle1.w, paddle1.h);
+  ctx.fillStyle = '#0af';
+  ctx.fillRect(paddle2.x, paddle2.y, paddle2.w, paddle2.h);
+
+  // ボール
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, BALL_R, 0, Math.PI * 2);
+  ctx.fill();
+
+  // メッセージ
+  ctx.fillStyle = '#fff';
+  ctx.font = '24px monospace';
+  if (state === 'waiting') {
+    ctx.fillText('Spaceキーでスタート', W / 2, H / 2);
+  }
+  if (state === 'gameover') {
+    const winner = paddle1.score >= WIN_SCORE ? 'あなた' : 'CPU';
+    ctx.fillText(winner + ' の勝ち!', W / 2, H / 2 - 20);
+    ctx.font = '18px monospace';
+    ctx.fillText('Spaceキーでリスタート', W / 2, H / 2 + 20);
+  }
+}
+
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
